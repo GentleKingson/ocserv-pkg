@@ -1,60 +1,94 @@
 # ocserv-pkg
 
-为 Debian 12、13 和 Ubuntu 22.04、24.04、26.04 构建 amd64、arm64 安装包。
-打包规则基于 [Debian ocserv 1.6.0-4](https://deb.debian.org/debian/pool/main/o/ocserv/)，
-系统用户创建沿用 1.3.0-2 的 adduser 方式。Debian 12 和 Ubuntu 22.04 使用系统 GnuTLS，关闭 OIDC。其他目标启用 OIDC。
+本项目为 Debian 和 Ubuntu 提供 [OpenConnect VPN Server（ocserv）](https://www.infradead.org/ocserv/) 的第三方 `.deb` 软件包。软件包名为 `ocserv`，支持 `amd64` 和 `arm64` 两种架构。
 
-## 安装与升级
+## 支持的系统
 
-首个正式 Release 发布后，在运行 systemd 的目标主机上执行以下命令。Ubuntu 需要启用 universe。
+| 发行版 | 代号 | OpenID Connect（OIDC）认证 |
+| --- | --- | --- |
+| Debian 12 | bookworm | 不支持 |
+| Debian 13 | trixie | 支持 |
+| Ubuntu 22.04 | jammy | 不支持 |
+| Ubuntu 24.04 | noble | 支持 |
+| Ubuntu 26.04 | resolute | 支持 |
+
+## 安装
+
+[GitHub Releases](https://github.com/GentleKingson/ocserv-pkg/releases) 提供各发行版和架构的安装包及校验清单 `SHA256SUMS`。安装脚本需要已发布的正式版本。
+
+目标主机须运行 systemd 并已安装 `curl`。Ubuntu 还需启用 `universe` 软件源。
+
+下载[安装脚本](install.sh)并安装最新正式版：
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/GentleKingson/ocserv-pkg/main/install.sh
 sudo bash install.sh
 ```
 
-指定标签可用 `sudo bash install.sh --version 1.6.0`。脚本校验同一 Release 提供的 SHA256 和包信息，保留已有配置，跳过同版及降级。每次执行均启用开机自启，当前服务不会由脚本主动启动或重启。
+脚本根据系统版本和架构选择安装包，使用同一版本的 `SHA256SUMS` 校验文件，再核对包名、版本和架构，最后通过 APT 安装。
 
-首次使用前请检查 `/etc/ocserv/ocserv.conf`，将默认测试证书替换为自己的证书，并按实际网络调整地址池、DNS 和路由。脚本不会创建账户或修改转发、防火墙及 NAT。默认使用本地密码认证，创建账户并检查配置后可手动启动。
+每次成功执行脚本都会启用 `ocserv.service` 开机自启。脚本不会立即启动或重启服务。
+
+## 首次配置与启动
+
+首次启动或重启主机前，编辑 `/etc/ocserv/ocserv.conf`：
+
+- 将 `server-cert` 和 `server-key` 指向服务器证书和私钥。默认配置使用测试证书，请一并检查 `ca-cert`。
+- 按实际网络设置客户端地址池、DNS 和路由，避免地址池与现有网段冲突。
+
+默认监听 TCP 和 UDP 的 443 端口。按部署需求在主机上配置防火墙、IP 转发和 NAT，安装脚本不会修改这些设置。
+
+默认使用本地密码认证。以下命令创建示例 VPN 账户 `alice`，并提示输入密码：
 
 ```bash
-sudo ocpasswd -c /etc/ocserv/passwd 用户名
-sudo ocserv --test-config --config /etc/ocserv/ocserv.conf
-sudo systemctl start ocserv.service
+sudo ocpasswd -c /etc/ocserv/passwd alice
 ```
 
-已运行的服务请择时执行 `sudo systemctl restart ocserv.service` 以加载新版。卸载使用 `sudo apt remove ocserv`。
+配置检查通过后启动服务，并查看运行状态：
 
-## 构建与验证
+```bash
+sudo ocserv --test-config --config /etc/ocserv/ocserv.conf &&
+    sudo systemctl start ocserv.service
+sudo systemctl status ocserv.service --no-pager
+```
 
-本地需要 Make、Docker 和 BuildKit。默认使用本机 Debian 架构。跨架构运行需要预先配置模拟器，GitHub Actions 使用原生 Runner。
+## 升级
+
+重新运行 `sudo bash install.sh` 可升级到最新正式版。脚本保留本地修改过的配置文件。已安装版本与目标版本相同或更高时，脚本跳过安装。
+
+也可通过 `--version` 指定发布标签。首次打包使用上游版本号（如 `1.6.0`），后续修订追加打包修订号（如 `1.6.0-2`）：
+
+```bash
+sudo bash install.sh --version 1.6.0-2
+```
+
+正在运行的服务需重启才能加载新版。重启会中断现有 VPN 连接，请在维护窗口执行：
+
+```bash
+sudo ocserv --test-config --config /etc/ocserv/ocserv.conf &&
+    sudo systemctl restart ocserv.service
+```
+
+## 卸载
+
+移除软件包并保留配置文件：
+
+```bash
+sudo apt remove ocserv
+```
+
+## 从源码构建
+
+本地构建需要 Make、Docker 和 BuildKit。以 Debian 12 的 `amd64` 软件包为例：
 
 ```bash
 make build test DIST=bookworm ARCH=amd64
-make build test DIST=noble ARCH=arm64
-make all
 ```
 
-DIST 支持 bookworm、trixie、jammy、noble 和 resolute。产物位于 `dist/<发行版代号>-<架构>/`。测试在干净容器中验证首次安装、编译功能、配置检查和从发行版自带包升级。容器测试不启动 systemd。
+`DIST` 使用上表中的发行版代号，`ARCH` 默认为本机架构。跨架构构建需预先配置模拟器。构建产物位于 `dist/<发行版代号>-<架构>/`。
 
-## 更新与发布
+容器测试覆盖首次安装、编译功能、配置检查和从发行版自带包升级。完整系统测试见 [QEMU 验收说明](tests/acceptance/README.md)。
 
-在 GitHub 仓库的 Settings → Actions → General 中允许 GitHub Actions 创建 PR。每天 UTC 02:00 检查上游稳定版，也可手动运行 Check upstream。自动 PR 通过显式调度 Build ocserv 验证十个目标。若调度失败，可在 Actions 中选择对应升级分支手动运行。
+## 许可证
 
-本地更新需要 devscripts、GnuPG 和 curl。运行 `make check-update` 检查版本，`make update` 更新到最新稳定版，或 `make update VERSION=1.6.1` 指定新版。签名校验使用 Debian 收录的上游公钥，指纹为 `1F42418905D8206AA754CCDC29EE58B996865171`。更新会重写 VERSION 并将打包修订号重置为 1。仅修改打包规则时手动递增 PKG_REVISION。
-
-每个上游版本首次发布直接使用版本号作为标签，例如 `1.6.0`。打包修订从 `1.6.0-2` 依次递增，保留旧标签。
-
-审核上游变更和 CI 结果，合并后在要发布的 main 提交上执行以下命令。标签对应的十个目标重新验证通过后，工作流发布安装包和 SHA256SUMS。
-
-```bash
-source VERSION
-tag=$OCSERV_VERSION
-if (( PKG_REVISION > 1 )); then tag+="-$PKG_REVISION"; fi
-git tag "$tag"
-git push origin "$tag"
-```
-
-## 完整虚拟机验收
-
-在 Actions 中选择 **VM acceptance → Run workflow**。默认从当前提交独立构建五个发行版的 amd64 和 arm64 软件包（共十份），并行执行 [QEMU 验收](tests/acceptance/README.md)。新验收会取消同组旧运行，包括单系统诊断。现有构建和发布流程保持独立。
+本仓库的许可证见 [Apache License 2.0](LICENSE)。ocserv 及随包分发文件的版权和许可条款见 [debian/copyright](debian/copyright)。
