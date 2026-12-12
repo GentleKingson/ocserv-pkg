@@ -57,4 +57,4 @@ git push origin "$tag"
 
 ## 完整虚拟机验收
 
-在 Actions 中选择 **VM acceptance → Run workflow**。默认从当前提交独立构建五个 amd64 软件包，并行执行 [QEMU 验收](tests/acceptance/README.md)。新验收会取消同组旧运行，包括单系统诊断。现有构建和发布流程保持独立。
+在 Actions 中选择 **VM acceptance → Run workflow**。默认从当前提交独立构建五个发行版的 amd64 和 arm64 软件包（共十份），并行执行 [QEMU 验收](tests/acceptance/README.md)。新验收会取消同组旧运行，包括单系统诊断。现有构建和发布流程保持独立。

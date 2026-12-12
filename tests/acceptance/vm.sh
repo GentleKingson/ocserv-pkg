@@ -5,10 +5,15 @@ here=$(dirname "$(realpath "$0")")
 out=$PWD/results
 mkdir -p "$out"
 : "${DIST:?missing target distribution}"
+case $ARCH in
+    amd64) qemu=(qemu-system-x86_64) ;;
+    arm64) qemu=(qemu-system-aarch64 -machine virt -bios /usr/share/AAVMF/AAVMF_CODE.fd) ;;
+    *) echo "Unsupported guest architecture: $ARCH" >&2; exit 1 ;;
+esac
 if [[ $# == 0 ]]; then
     echo INFRA_ERROR > "$out/status"
     accel=tcg
-    if qemu-system-x86_64 -accel kvm -nodefaults -display none -S -daemonize -pidfile "$out/probe"; then
+    if "${qemu[@]}" -accel kvm -cpu host -nodefaults -display none -S -daemonize -pidfile "$out/probe"; then
         kill "$(cat "$out/probe")"
         rm -f "$out/probe"
         accel=kvm
@@ -59,7 +64,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 143' TERM
-read -r dist target digest _ < <(grep "^$DIST " "$here/images")
+read -r dist _ target digest _ < <(grep "^$DIST $ARCH " "$here/images")
 echo "$digest  $out/../base.img" | sha256sum -c -
 qemu-img create -q -f qcow2 -F qcow2 -b "$out/../base.img" disk 16G
 ssh-keygen -q -t ed25519 -N '' -f key
@@ -128,7 +133,7 @@ for i in {1..15}; do
     (( i < 15 )) || exit 1
     sleep 1
 done
-qemu-system-x86_64 -accel "$accel" -cpu "$cpu" -m 2048 -smp 2 -display none -daemonize -pidfile pid \
+"${qemu[@]}" -accel "$accel" -cpu "$cpu" -m 2048 -smp 2 -display none -daemonize -pidfile pid \
     -serial file:serial -drive file=disk,if=virtio,format=qcow2 -drive file=seed,if=virtio,format=raw \
     -netdev user,id=m,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=m,mac=52:54:00:01:00:01 \
     -netdev tap,id=w,ifname=tapwan,script=no,downscript=no -device virtio-net-pci,netdev=w,mac=52:54:00:01:00:02 \
@@ -160,7 +165,9 @@ wait_service() {
 phase environment
 remote cat /etc/os-release > "$out/environment.log"
 grep -Fx "VERSION_CODENAME=$dist" "$out/environment.log"
-[[ $(remote dpkg --print-architecture) == amd64 ]]
+guest_arch=$(remote dpkg --print-architecture)
+echo "ARCH=$guest_arch" >>"$out/environment.log"
+[[ $guest_arch == "$ARCH" ]]
 remote cat /proc/version >>"$out/environment.log"
 remote cat /proc/cmdline >baseline
 remote cat /sys/kernel/security/lsm >security
@@ -171,10 +178,12 @@ phase artifact
 cp "$out/../pkg/package.deb" .
 version=$(cat "$out/../pkg/version")
 echo FAIL >"$out/status"
-[[ $(dpkg-deb -f package.deb Package) == ocserv && $(dpkg-deb -f package.deb Architecture) == amd64 ]]
+deb_arch=$(dpkg-deb -f package.deb Architecture)
+[[ $(dpkg-deb -f package.deb Package) == ocserv && $deb_arch == "$ARCH" ]]
 [[ $(dpkg-deb -f package.deb Version) == "$version" && $version == *"~$target" ]]
 sha256sum package.deb >"$out/package.log"
 echo "$version" >>"$out/package.log"
+echo "ARCH=$deb_arch" >>"$out/package.log"
 passed PKG-01
 echo INFRA_ERROR >"$out/status"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=192.0.2.1 \

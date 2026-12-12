@@ -15,6 +15,11 @@ on:
         type: choice
         options: [all, bookworm, trixie, jammy, noble, resolute]
         default: all
+      architecture:
+        description: 验收架构，单架构只作诊断
+        type: choice
+        options: [all, amd64, arm64]
+        default: all
       debug:
         description: 启用详细客户端日志
         type: boolean
@@ -27,6 +32,9 @@ on:
       release_tag:
         type: string
       distribution:
+        type: string
+        default: all
+      architecture:
         type: string
         default: all
       debug:
@@ -53,12 +61,12 @@ jobs:
         env:
           SOURCE: ${{ inputs.source }}
           DIST: ${{ inputs.distribution }}
+          ARCH: ${{ inputs.architecture }}
           TAG: ${{ inputs.release_tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ $SOURCE == build || $SOURCE == release ]]
-          systems=$(awk -v d="$DIST" 'd=="all" || $1==d {print $1}' tests/acceptance/images | jq -Rsc 'split("\n")[:-1]')
-          [[ $systems != '[]' ]]
+          systems=$(python3 tests/acceptance/report.py --matrix)
           echo "systems=$systems" >> "$GITHUB_OUTPUT"
           if [[ $SOURCE == release ]]; then
             if [[ -z $TAG ]]; then TAG=$(gh release view --json tagName -q .tagName); fi
@@ -69,12 +77,13 @@ jobs:
     needs: plan
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: 10
       matrix:
-        dist: ${{ fromJSON(needs.plan.outputs.systems) }}
+        include: ${{ fromJSON(needs.plan.outputs.systems) }}
     uses: ./.github/workflows/acceptance-system.yml
     with:
       dist: ${{ matrix.dist }}
+      arch: ${{ matrix.arch }}
       source: ${{ inputs.source }}
       tag: ${{ needs.plan.outputs.tag }}
       debug: ${{ inputs.debug }}
@@ -91,7 +100,8 @@ jobs:
           pattern: evidence-*
           path: reports
       - env:
-          SYSTEMS: ${{ needs.plan.outputs.systems }}
+          DIST: ${{ inputs.distribution }}
+          ARCH: ${{ inputs.architecture }}
           RUN_RESULT: ${{ needs.run.result }}
         run: python3 tests/acceptance/report.py
       - if: always()

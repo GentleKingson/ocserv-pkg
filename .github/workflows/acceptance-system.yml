@@ -2,6 +2,9 @@ name: Acceptance per distribution
 on:
   workflow_call:
     inputs:
+      arch:
+        type: string
+        required: true
       dist:
         type: string
         required: true
@@ -17,13 +20,14 @@ permissions:
   contents: read
 jobs:
   package:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - env:
+          ARCH: ${{ inputs.arch }}
           DIST: ${{ inputs.dist }}
           SOURCE: ${{ inputs.source }}
           TAG: ${{ inputs.tag }}
@@ -31,7 +35,7 @@ jobs:
         run: bash tests/acceptance/package.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: package-${{ inputs.dist }}
+          name: package-${{ inputs.dist }}-${{ inputs.arch }}
           path: pkg
           retention-days: 1
   first:
@@ -39,6 +43,7 @@ jobs:
     uses: ./.github/workflows/acceptance-vm.yml
     with:
       dist: ${{ inputs.dist }}
+      arch: ${{ inputs.arch }}
       attempt: 1
       debug: ${{ inputs.debug }}
   retry:
@@ -47,5 +52,6 @@ jobs:
     uses: ./.github/workflows/acceptance-vm.yml
     with:
       dist: ${{ inputs.dist }}
+      arch: ${{ inputs.arch }}
       attempt: 2
       debug: ${{ inputs.debug }}
