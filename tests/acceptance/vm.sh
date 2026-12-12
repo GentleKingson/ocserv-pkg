@@ -140,16 +140,21 @@ done
     -netdev tap,id=l,ifname=taplan,script=no,downscript=no -device virtio-net-pci,romfile=,netdev=l,mac=52:54:00:01:00:03
 remote() { ssh "${opts[@]}" -p 2222 tester@127.0.0.1 sudo "$@"; }
 ready() {
-    local end=$((SECONDS+boot)) remaining
-    # ConnectTimeout does not bound a command stalled during guest shutdown.
-    until current=$(timeout -k 2 15 ssh "${opts[@]}" -p 2222 tester@127.0.0.1 cat /proc/sys/kernel/random/boot_id) &&
-        [[ -n $current && $current != "${1:-}" ]]; do
-        (( SECONDS < end )) || return 1
+    local end=$((SECONDS+boot)) remaining rc
+    # Bound stale SSH sessions during reboot. SSH can restart during cloud-init.
+    while (( SECONDS < end )); do
+        if current=$(timeout -k 2 15 ssh "${opts[@]}" -p 2222 tester@127.0.0.1 cat /proc/sys/kernel/random/boot_id) &&
+            [[ -n $current && $current != "${1:-}" ]]; then
+            remaining=$((end-SECONDS))
+            (( remaining > 0 )) || break
+            rc=0
+            timeout "$remaining" ssh "${opts[@]}" -p 2222 tester@127.0.0.1 sudo cloud-init status --wait || rc=$?
+            if (( rc != 255 )); then return "$rc"; fi
+        fi
         sleep 3
     done
-    remaining=$((end-SECONDS))
-    (( remaining > 0 )) || return 1
-    timeout "$remaining" ssh "${opts[@]}" -p 2222 tester@127.0.0.1 sudo cloud-init status --wait
+    echo "Guest did not become ready within ${boot}s" >&2
+    return 1
 }
 ready
 phase() { echo "$1" > "$out/phase"; echo "== $1 =="; }
