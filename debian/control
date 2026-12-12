@@ -1,0 +1,22 @@
+Source: ocserv
+Section: net
+Priority: optional
+Maintainer: GentleKingson <GentleKingson@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), meson, ninja-build, pkg-config,
+               gperf, protobuf-c-compiler, libprotobuf-c-dev, libtalloc-dev,
+               libcrypt-dev, libev-dev, libgnutls28-dev, nettle-dev,
+               libkrb5-dev, libtasn1-6-dev, liblz4-dev, libmaxminddb-dev,
+               libnl-route-3-dev, liboath-dev, libpam0g-dev, libradcli-dev (>= 1.2.5),
+               libreadline-dev, libseccomp-dev, libsystemd-dev,
+               libcjose-dev, libcurl4-gnutls-dev, libjansson-dev
+Homepage: https://www.infradead.org/ocserv/
+Rules-Requires-Root: no
+
+Package: ocserv
+Architecture: any
+Depends: adduser, ssl-cert, ${misc:Depends}, ${shlibs:Depends}
+Recommends: ca-certificates, dnsmasq, gnutls-bin, iproute2, iputils-ping | inetutils-ping
+Suggests: freeradius, haproxy
+Description: OpenConnect VPN server compatible with Cisco AnyConnect VPN
+ OpenConnect server implements the OpenConnect SSL VPN protocol using
+ TLS and DTLS. It supports password, PAM and certificate authentication.

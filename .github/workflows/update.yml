@@ -1,0 +1,40 @@
+name: Check upstream
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+concurrency: ocserv-upstream
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends devscripts gpg libwww-perl liblwp-protocol-https-perl libxml-libxml-perl
+          make update
+      - name: Open upgrade PR and dispatch checks on its head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- VERSION; then exit 0; fi
+          source VERSION
+          branch="update/ocserv-$OCSERV_VERSION"
+          pr=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
+          if [[ -n $pr ]]; then exit 0; fi
+          git switch -c "$branch"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Update ocserv to $OCSERV_VERSION" -- VERSION
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base main --head "$branch" --title "Update ocserv to $OCSERV_VERSION" \
+            --body "Verified upstream signature and SHA256 ($SHA256). Review upstream changes before tagging."
+          gh workflow run build.yml --ref "$branch"

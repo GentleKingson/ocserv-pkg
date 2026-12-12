@@ -1,0 +1,4 @@
+*
+!VERSION
+!debian/
+!scripts/build.sh

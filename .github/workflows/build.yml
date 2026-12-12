@@ -1,0 +1,64 @@
+name: Build ocserv
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        dist: [bookworm, trixie, jammy, noble, resolute]
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 25
+    env:
+      DIST: ${{ matrix.dist }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: make build test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ocserv-${{ matrix.dist }}-${{ matrix.arch }}
+          path: dist/${{ matrix.dist }}-${{ matrix.arch }}/*.deb
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          source VERSION
+          [[ $GITHUB_REF_NAME == "v$OCSERV_VERSION-$PKG_REVISION" ]]
+          git merge-base --is-ancestor HEAD origin/main
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ocserv-*
+          merge-multiple: true
+          path: packages
+      - working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(ocserv_*.deb)
+          [[ ${#files[@]} == 10 ]]
+          sha256sum "${files[@]}" >SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --draft "${files[@]}" SHA256SUMS
+          gh release edit "$GITHUB_REF_NAME" --draft=false

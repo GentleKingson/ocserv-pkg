@@ -1,0 +1,23 @@
+#!/usr/bin/make -f
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	dh_auto_configure -- -Dtests=false -Dpam=enabled -Dradius=enabled \
+	    -Dgssapi=enabled -Dliboath=enabled -Dlibnl=enabled -Dmaxmind=enabled \
+	    -Dlz4=enabled -Dseccomp=enabled -Dsystemd=enabled -Dlatency-stats=enabled \
+	    -Doidc-auth=$(OIDC) -Dlocal-llhttp=false
+	set -e; for flag in HAVE_PAM HAVE_RADIUS HAVE_GSSAPI HAVE_LIBOATH HAVE_LIBNL \
+	    HAVE_MAXMIND HAVE_LZ4 HAVE_LIBSECCOMP HAVE_LIBSYSTEMD CAPTURE_LATENCY_SUPPORT \
+	    ENABLE_COMPRESSION LINUX_NAMESPACES $(if $(filter enabled,$(OIDC)),SUPPORT_OIDC_AUTH); do \
+	    grep -w "^#define $$flag" obj-*/config.h; \
+	done
+ifeq ($(OIDC),disabled)
+	! grep '^#define SUPPORT_OIDC_AUTH' obj-*/config.h
+endif
+
+override_dh_installsystemd:
+	dh_installsystemd --no-stop-on-upgrade --no-enable --no-start
