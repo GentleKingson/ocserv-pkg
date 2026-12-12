@@ -30,7 +30,8 @@ cd "$tmp"
 curl -fsSL --retry 2 "$url/SHA256SUMS" -o SHA256SUMS
 matches=0
 while read -r hash file; do
-    if [[ $file =~ ^ocserv_([0-9]+\.[0-9]+\.[0-9]+)-([1-9][0-9]*)~"${target}_${arch}.deb"$ ]]; then
+    if [[ $file =~ ^ocserv_([0-9]+\.[0-9]+\.[0-9]+)-([1-9][0-9]*)".${target}_${arch}.deb"$ ]]; then
+        expected_version="${BASH_REMATCH[1]}-${BASH_REMATCH[2]}~$target"
         tag=${BASH_REMATCH[1]}
         if [[ ${BASH_REMATCH[2]} != 1 ]]; then tag+="-${BASH_REMATCH[2]}"; fi
         deb=$file
@@ -44,7 +45,7 @@ curl -fsSL --retry 2 "$base/download/$tag/$deb" -o "$deb"
 echo "$digest  $deb" | sha256sum -c -
 version=$(dpkg-deb -f "$deb" Version)
 [[ $(dpkg-deb -f "$deb" Package) == ocserv && $(dpkg-deb -f "$deb" Architecture) == "$arch" &&
-   $deb == "ocserv_${version}_${arch}.deb" ]] || fail "安装包元数据不匹配"
+   $version == "$expected_version" ]] || fail "安装包元数据不匹配"
 
 running=no
 if systemctl is-active --quiet ocserv.service; then running=yes; fi

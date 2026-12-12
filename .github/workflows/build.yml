@@ -59,6 +59,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # GitHub normalizes ~ to . in asset names. Hash the final names.
+          for deb in ocserv_*~*.deb; do
+            mv "$deb" "${deb/\~/.}"
+          done
           files=(ocserv_*.deb)
           [[ ${#files[@]} == 10 ]]
           sha256sum "${files[@]}" >SHA256SUMS
