@@ -14,7 +14,7 @@
 
 ## 环境和网络
 
-默认并行上限为 10。amd64 使用 ubuntu-24.04 和 QEMU x86_64，arm64 使用 ubuntu-24.04-arm 和 QEMU AArch64 的 virt 机型及 AAVMF 固件。两个架构共用所有功能检查，镜像、制品、重试记录和报告按发行版与架构隔离。
+默认并行上限为 10。amd64 使用 ubuntu-24.04 和 QEMU x86_64，arm64 使用 ubuntu-24.04-arm 和 QEMU AArch64 的 virt 机型及 AAVMF 固件。ARM64 在 TCG 下使用 `max,pauth=off,sve=off`，避免模拟可选指令拖慢启动，KVM 使用宿主 CPU。两个架构共用所有功能检查，镜像、制品、重试记录和报告按发行版与架构隔离。
 
 `images` 每行依次为代号、架构、包版本后缀、SHA256 和官方版本化 URL。更新 Ubuntu 镜像时核对官方 SHA256SUMS。Debian 先核对该目录 SHA512SUMS 再计算 SHA256。缓存只保存基础镜像，每次启动前复核，修改只写入临时 Overlay。
 
