@@ -3,7 +3,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ['[0-9]*']
   workflow_dispatch:
 
 permissions:
@@ -46,7 +46,9 @@ jobs:
           persist-credentials: false
       - run: |
           source VERSION
-          [[ $GITHUB_REF_NAME == "v$OCSERV_VERSION-$PKG_REVISION" ]]
+          tag=$OCSERV_VERSION
+          if (( PKG_REVISION > 1 )); then tag+="-$PKG_REVISION"; fi
+          [[ $GITHUB_REF_NAME == "$tag" ]]
           git merge-base --is-ancestor HEAD origin/main
       - uses: actions/download-artifact@v4
         with:

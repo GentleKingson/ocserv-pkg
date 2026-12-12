@@ -3,7 +3,7 @@ set -euo pipefail
 source /VERSION
 source /etc/os-release
 export DEBIAN_FRONTEND=noninteractive
-version="$OCSERV_VERSION-1+pkg$PKG_REVISION~${ID/debian/deb}$VERSION_ID"
+version="$OCSERV_VERSION-$PKG_REVISION~${ID/debian/deb}$VERSION_ID"
 deb="/out/ocserv_${version}_$(dpkg --print-architecture).deb"
 conf=/etc/ocserv/ocserv.conf
 apt-get update

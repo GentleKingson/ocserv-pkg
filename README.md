@@ -13,7 +13,7 @@ curl -fsSLO https://raw.githubusercontent.com/GentleKingson/ocserv-pkg/main/inst
 sudo bash install.sh
 ```
 
-指定标签可用 `sudo bash install.sh --version v1.6.0-1`。脚本校验同一 Release 提供的 SHA256 和包信息，保留已有配置，跳过同版及降级。每次执行均启用开机自启，当前服务不会由脚本主动启动或重启。
+指定标签可用 `sudo bash install.sh --version 1.6.0`。脚本校验同一 Release 提供的 SHA256 和包信息，保留已有配置，跳过同版及降级。每次执行均启用开机自启，当前服务不会由脚本主动启动或重启。
 
 首次使用前请检查 `/etc/ocserv/ocserv.conf`，将默认测试证书替换为自己的证书，并按实际网络调整地址池、DNS 和路由。脚本不会创建账户或修改转发、防火墙及 NAT。默认使用本地密码认证，创建账户并检查配置后可手动启动。
 
@@ -43,11 +43,14 @@ DIST 支持 bookworm、trixie、jammy、noble 和 resolute。产物位于 `dist/
 
 本地更新需要 devscripts、GnuPG 和 curl。运行 `make check-update` 检查版本，`make update` 更新到最新稳定版，或 `make update VERSION=1.6.1` 指定新版。签名校验使用 Debian 收录的上游公钥，指纹为 `1F42418905D8206AA754CCDC29EE58B996865171`。更新会重写 VERSION 并将打包修订号重置为 1。仅修改打包规则时手动递增 PKG_REVISION。
 
+每个上游版本首次发布直接使用版本号作为标签，例如 `1.6.0`。打包修订从 `1.6.0-2` 依次递增，保留旧标签。
+
 审核上游变更和 CI 结果，合并后在要发布的 main 提交上执行以下命令。标签对应的十个目标重新验证通过后，工作流发布安装包和 SHA256SUMS。
 
 ```bash
 source VERSION
-tag="v$OCSERV_VERSION-$PKG_REVISION"
+tag=$OCSERV_VERSION
+if (( PKG_REVISION > 1 )); then tag+="-$PKG_REVISION"; fi
 git tag "$tag"
 git push origin "$tag"
 ```

@@ -2,14 +2,14 @@
 set -euo pipefail
 
 fail() { echo "$*" >&2; exit 1; }
-usage='用法: sudo bash install.sh [--version v1.6.0-1]'
+usage='用法: sudo bash install.sh [--version 1.6.0]'
 base=https://github.com/GentleKingson/ocserv-pkg/releases
 url="$base/latest/download"
 if [[ $# == 1 && $1 == --help ]]; then
     echo "$usage"
     exit 0
 elif (( $# )); then
-    [[ $# == 2 && $1 == --version && $2 =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$ ]] || fail "$usage"
+    [[ $# == 2 && $1 == --version && $2 =~ ^[0-9]+\.[0-9]+\.[0-9]+(-([2-9]|[1-9][0-9]+))?$ ]] || fail "$usage"
     url="$base/download/$2"
 fi
 
@@ -30,8 +30,9 @@ cd "$tmp"
 curl -fsSL --retry 2 "$url/SHA256SUMS" -o SHA256SUMS
 matches=0
 while read -r hash file; do
-    if [[ $file =~ ^ocserv_([0-9]+\.[0-9]+\.[0-9]+)-1\+pkg([1-9][0-9]*)~"${target}_${arch}.deb"$ ]]; then
-        tag="v${BASH_REMATCH[1]}-${BASH_REMATCH[2]}"
+    if [[ $file =~ ^ocserv_([0-9]+\.[0-9]+\.[0-9]+)-([1-9][0-9]*)~"${target}_${arch}.deb"$ ]]; then
+        tag=${BASH_REMATCH[1]}
+        if [[ ${BASH_REMATCH[2]} != 1 ]]; then tag+="-${BASH_REMATCH[2]}"; fi
         deb=$file
         digest=$hash
         ((++matches))
