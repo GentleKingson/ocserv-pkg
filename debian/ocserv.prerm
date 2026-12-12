@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+
+# --no-start suppresses the generated stop hook. Keep upgrades uninterrupted.
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    deb-systemd-invoke stop ocserv.service
+fi
+
+#DEBHELPER#

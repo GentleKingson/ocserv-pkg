@@ -38,11 +38,11 @@ cleanup() {
     if [[ -f serial ]]; then
         grep -E 'Linux version|Reached target|Starting OpenConnect|Started OpenConnect|Failed to start OpenConnect' serial > "$out/serial.log"
         timeout 8 ssh "${opts[@]}" -p 2222 tester@127.0.0.1 sudo journalctl -u ocserv --no-pager -o cat |
-            grep -E '^(Starting|Started|Stopping|Stopped|Failed to start) ' > "$out/service.log"
+            grep -E '^(Starting|Started|Stopping|Stopped|Failed to start) |exec .*worker failed ' > "$out/service.log"
     fi
     for log in c?.log reject.log; do
         [[ -f $log ]] || continue
-        grep -hE '^(Established DTLS|Connected to HTTPS|CSTP connected|DTLS connected|Login failed)' "$log" >> "$out/client.log"
+        grep -hE '^(Established DTLS|Connected to HTTPS|CSTP connected|DTLS connected|Login failed|SSL connection failure|Failed to open HTTPS|Failed to complete authentication)' "$log" >> "$out/client.log"
     done
     if [[ -f pid ]]; then kill "$(cat pid)"; fi
     for ns in c1 c2 c3 target; do
@@ -135,13 +135,16 @@ qemu-system-x86_64 -accel "$accel" -cpu "$cpu" -m 2048 -smp 2 -display none -dae
     -netdev tap,id=l,ifname=taplan,script=no,downscript=no -device virtio-net-pci,netdev=l,mac=52:54:00:01:00:03
 remote() { ssh "${opts[@]}" -p 2222 tester@127.0.0.1 sudo "$@"; }
 ready() {
-    local end=$((SECONDS+boot))
-    until current=$(remote cat /proc/sys/kernel/random/boot_id 2>/dev/null) &&
+    local end=$((SECONDS+boot)) remaining
+    # ConnectTimeout does not bound a command stalled during guest shutdown.
+    until current=$(timeout -k 2 15 ssh "${opts[@]}" -p 2222 tester@127.0.0.1 cat /proc/sys/kernel/random/boot_id) &&
         [[ -n $current && $current != "${1:-}" ]]; do
         (( SECONDS < end )) || return 1
         sleep 3
     done
-    timeout "$boot" ssh "${opts[@]}" -p 2222 tester@127.0.0.1 sudo cloud-init status --wait
+    remaining=$((end-SECONDS))
+    (( remaining > 0 )) || return 1
+    timeout "$remaining" ssh "${opts[@]}" -p 2222 tester@127.0.0.1 sudo cloud-init status --wait
 }
 ready
 phase() { echo "$1" > "$out/phase"; echo "== $1 =="; }

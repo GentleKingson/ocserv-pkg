@@ -22,7 +22,12 @@ start() {
     pids[$ns]=$!
     until ip -n "$ns" route get "$dest" 2>/dev/null | grep -q 'dev tun0' &&
         { [[ $mode == tcp ]] || grep -Eq 'Established DTLS|DTLS connected' "$ns.log"; }; do
-        kill -0 "${pids[$ns]}"
+        if ! kill -0 "${pids[$ns]}" 2>/dev/null; then
+            local rc=0
+            wait "${pids[$ns]}" || rc=$?
+            echo "OpenConnect $ns ($mode) exited with status $rc before tunnel setup" >&2
+            return 1
+        fi
         (( SECONDS < end )) || return 1
         sleep 1
     done

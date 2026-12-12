@@ -91,13 +91,22 @@ case $1 in
         ;;
     clean)
         apt-get remove -y ocserv
+        if systemctl is-active --quiet ocserv || pgrep -ax 'ocserv(-.*)?'; then
+            echo "ocserv still running after remove" >&2
+            exit 1
+        fi
+        listeners=$(ss -H -lntu 'sport = :443')
+        if [[ -n $listeners ]]; then
+            echo "Port 443 still in use after remove: $listeners" >&2
+            exit 1
+        fi
         test -f "$conf"
         test ! -e /usr/sbin/ocserv
         apt-get purge -y ocserv
         test ! -e "$conf"
         test ! -d /var/lib/ocserv/run
         test "$(systemctl show -p LoadState --value ocserv)" = not-found
-        if pgrep -x ocserv || ip -o link | grep -q 'vpns'; then exit 1; fi
+        if ip -o link | grep 'vpns'; then exit 1; fi
         cmp passwd /etc/ocserv/passwd
         "${install[@]}" ./package.deb
         configure
