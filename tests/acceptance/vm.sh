@@ -135,9 +135,9 @@ for i in {1..15}; do
 done
 "${qemu[@]}" -accel "$accel" -cpu "$cpu" -m 2048 -smp 2 -display none -daemonize -pidfile pid \
     -serial file:serial -drive file=disk,if=virtio,format=qcow2 -drive file=seed,if=virtio,format=raw \
-    -netdev user,id=m,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=m,mac=52:54:00:01:00:01 \
-    -netdev tap,id=w,ifname=tapwan,script=no,downscript=no -device virtio-net-pci,netdev=w,mac=52:54:00:01:00:02 \
-    -netdev tap,id=l,ifname=taplan,script=no,downscript=no -device virtio-net-pci,netdev=l,mac=52:54:00:01:00:03
+    -netdev user,id=m,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,romfile=,netdev=m,mac=52:54:00:01:00:01 \
+    -netdev tap,id=w,ifname=tapwan,script=no,downscript=no -device virtio-net-pci,romfile=,netdev=w,mac=52:54:00:01:00:02 \
+    -netdev tap,id=l,ifname=taplan,script=no,downscript=no -device virtio-net-pci,romfile=,netdev=l,mac=52:54:00:01:00:03
 remote() { ssh "${opts[@]}" -p 2222 tester@127.0.0.1 sudo "$@"; }
 ready() {
     local end=$((SECONDS+boot)) remaining
