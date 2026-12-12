@@ -28,6 +28,8 @@ if [[ $accel == kvm ]]; then
     boot=180 service=30 connect=30 cpu=host
 else
     boot=600 service=120 connect=90 cpu=max
+    # Emulating all optional ARM extensions can exceed systemd boot deadlines.
+    if [[ $ARCH == arm64 ]]; then cpu=max,pauth=off,sve=off; fi
 fi
 export connect
 opts=(-i key -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=hosts)
@@ -41,7 +43,7 @@ cd "$work"
 cleanup() {
     set +e
     if [[ -f serial ]]; then
-        grep -E 'Linux version|Reached target|Starting OpenConnect|Started OpenConnect|Failed to start OpenConnect' serial > "$out/serial.log"
+        grep -E 'Linux version|Reached target|Starting OpenConnect|Started OpenConnect|Failed to start OpenConnect|emergency.target|Timed out waiting for device|Dependency failed for' serial > "$out/serial.log"
         timeout 8 ssh "${opts[@]}" -p 2222 tester@127.0.0.1 sudo journalctl -u ocserv --no-pager -o cat |
             grep -E '^(Starting|Started|Stopping|Stopped|Failed to start) |exec .*worker failed ' > "$out/service.log"
     fi
@@ -171,7 +173,7 @@ phase environment
 remote cat /etc/os-release > "$out/environment.log"
 grep -Fx "VERSION_CODENAME=$dist" "$out/environment.log"
 guest_arch=$(remote dpkg --print-architecture)
-echo "ARCH=$guest_arch" >>"$out/environment.log"
+printf 'ARCH=%s\nCPU=%s\n' "$guest_arch" "$cpu" >>"$out/environment.log"
 [[ $guest_arch == "$ARCH" ]]
 remote cat /proc/version >>"$out/environment.log"
 remote cat /proc/cmdline >baseline
