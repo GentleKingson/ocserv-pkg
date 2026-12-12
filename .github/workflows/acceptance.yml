@@ -1,0 +1,102 @@
+name: VM acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: DEB 来源
+        type: choice
+        options: [build, release]
+        default: build
+      release_tag:
+        description: Release 标签，留空取最新正式版
+        type: string
+      distribution:
+        description: 验收系统，单系统只作诊断
+        type: choice
+        options: [all, bookworm, trixie, jammy, noble, resolute]
+        default: all
+      debug:
+        description: 启用详细客户端日志
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      source:
+        type: string
+        default: build
+      release_tag:
+        type: string
+      distribution:
+        type: string
+        default: all
+      debug:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: ocserv-acceptance
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      systems: ${{ steps.plan.outputs.systems }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          SOURCE: ${{ inputs.source }}
+          DIST: ${{ inputs.distribution }}
+          TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $SOURCE == build || $SOURCE == release ]]
+          systems=$(awk -v d="$DIST" 'd=="all" || $1==d {print $1}' tests/acceptance/images | jq -Rsc 'split("\n")[:-1]')
+          [[ $systems != '[]' ]]
+          echo "systems=$systems" >> "$GITHUB_OUTPUT"
+          if [[ $SOURCE == release ]]; then
+            if [[ -z $TAG ]]; then TAG=$(gh release view --json tagName -q .tagName); fi
+            [[ $TAG =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[1-9][0-9]*)?$ ]]
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          fi
+  run:
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        dist: ${{ fromJSON(needs.plan.outputs.systems) }}
+    uses: ./.github/workflows/acceptance-system.yml
+    with:
+      dist: ${{ matrix.dist }}
+      source: ${{ inputs.source }}
+      tag: ${{ needs.plan.outputs.tag }}
+      debug: ${{ inputs.debug }}
+  report:
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    needs: [plan, run]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: evidence-*
+          path: reports
+      - env:
+          SYSTEMS: ${{ needs.plan.outputs.systems }}
+          RUN_RESULT: ${{ needs.run.result }}
+        run: python3 tests/acceptance/report.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-summary
+          path: reports
+          retention-days: 30

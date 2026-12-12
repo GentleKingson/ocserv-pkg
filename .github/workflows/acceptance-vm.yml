@@ -1,0 +1,67 @@
+name: Isolated VM
+on:
+  workflow_call:
+    inputs:
+      dist:
+        type: string
+        required: true
+      attempt:
+        type: number
+        required: true
+      debug:
+        type: boolean
+    outputs:
+      status:
+        value: ${{ jobs.vm.outputs.status }}
+permissions:
+  contents: read
+jobs:
+  vm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 135
+    env:
+      DIST: ${{ inputs.dist }}
+      DEBUG: ${{ inputs.debug }}
+    outputs:
+      status: ${{ steps.result.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-${{ inputs.dist }}
+          path: pkg
+      - uses: actions/cache@v4
+        with:
+          path: base.img
+          key: vm-${{ inputs.dist }}-${{ hashFiles('tests/acceptance/images') }}
+      - name: Prepare and run
+        shell: bash
+        continue-on-error: true
+        run: |
+          mkdir results
+          test -c /dev/net/tun
+          sudo apt-get update -o APT::Update::Error-Mode=any
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils openconnect dnsmasq-base dnsutils tcpdump
+          read -r _ _ digest url < <(grep "^$DIST " tests/acceptance/images)
+          if [[ ! -f base.img ]]; then
+            curl -fsSL --max-time 420 "$url" -o download
+            echo "$digest  download" | sha256sum -c -
+            mv download base.img
+          fi
+          sudo --preserve-env=DIST,DEBUG bash tests/acceptance/vm.sh 2>&1 | tee "$RUNNER_TEMP/vm.log"
+      - id: result
+        if: always()
+        run: |
+          mkdir -p results
+          status=$(cat results/status 2>/dev/null || echo INFRA_ERROR)
+          if [[ ! -f results/status ]]; then echo "$status" >results/status; fi
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-${{ inputs.dist }}-${{ inputs.attempt }}
+          path: results
+          retention-days: 30
+          if-no-files-found: error

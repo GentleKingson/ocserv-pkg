@@ -1,0 +1,51 @@
+name: Acceptance per distribution
+on:
+  workflow_call:
+    inputs:
+      dist:
+        type: string
+        required: true
+      source:
+        type: string
+        required: true
+      tag:
+        type: string
+      debug:
+        type: boolean
+
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          DIST: ${{ inputs.dist }}
+          SOURCE: ${{ inputs.source }}
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash tests/acceptance/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ inputs.dist }}
+          path: pkg
+          retention-days: 1
+  first:
+    needs: package
+    uses: ./.github/workflows/acceptance-vm.yml
+    with:
+      dist: ${{ inputs.dist }}
+      attempt: 1
+      debug: ${{ inputs.debug }}
+  retry:
+    needs: first
+    if: needs.first.outputs.status == 'INFRA_ERROR'
+    uses: ./.github/workflows/acceptance-vm.yml
+    with:
+      dist: ${{ inputs.dist }}
+      attempt: 2
+      debug: ${{ inputs.debug }}
