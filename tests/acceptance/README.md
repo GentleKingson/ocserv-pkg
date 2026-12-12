@@ -1,43 +1,59 @@
-# QEMU 验收
+# 系统验收
 
-工作流入口为 `.github/workflows/acceptance.yml`。手动触发和 `workflow_call` 共用下列参数。
+[VM acceptance](../../.github/workflows/acceptance.yml) 在独立的 QEMU 虚拟机中验证 `.deb` 安装、systemd 服务和 IPv4 VPN 通信。验收直接安装软件包，不执行 `install.sh`，不覆盖性能测试。升级测试见[构建与容器测试](../../MAINTAINING.md#构建与容器测试)。
 
-| 参数 | 默认值 | 行为 |
+## 运行方式
+
+在 GitHub Actions 中选择 **VM acceptance → Run workflow**。默认从所选提交构建并验收[全部目标](../../README.md#支持的系统)。新运行会取消同组正在执行的验收，包括单目标诊断。
+
+手动运行和 `workflow_call` 使用相同参数。
+
+| 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| source | build | 用仓库 Makefile 构建，或选择 release 下载已发布的 DEB 并核对 SHA256SUMS |
-| release_tag | 空 | release 模式下在分发前解析一次最新正式版 |
-| distribution | all | 可单选 bookworm、trixie、jammy、noble、resolute 进行诊断 |
-| architecture | all | 可单选 amd64 或 arm64，与 distribution 组合筛选 |
-| debug | false | 提高 OpenConnect 日志级别，上传时仍只保留指定事件 |
+| `source` | `build` | `build` 执行 `make build`，`release` 下载已发布的软件包并按 `SHA256SUMS` 校验 |
+| `release_tag` | 空 | 仅用于 `release`。留空时在任务分发前统一解析最新正式版标签 |
+| `distribution` | `all` | 全部发行版或单个发行版代号 |
+| `architecture` | `all` | 全部架构、`amd64` 或 `arm64` |
+| `debug` | `false` | 提高 OpenConnect 日志级别，上传时仍仅保留筛选后的事件 |
 
-每个目标有单独的 30 分钟制品 Job。虚拟机 Job 使用全新 Runner，先检查 KVM，不可用时用 TCG。执行预算分别为 45 和 120 分钟，另留准备环境及收集证据的时间。虚拟机阶段记录的 INFRA_ERROR 会在新 Runner 重试一次。构建、平台调度或工件传输失败可能没有状态文件，这时汇总会拒绝通过，无法保证自动重试。仅选择部分目标时，成功结果为 DIAGNOSTIC ONLY。
+## 验收范围
 
-## 环境和网络
+每个目标执行 40 项检查。首次安装后先确认服务处于 `disabled` 和 `inactive` 状态，再配置临时证书、账户和网络并启用服务。
 
-默认并行上限为 10。amd64 使用 ubuntu-24.04 和 QEMU x86_64，arm64 使用 ubuntu-24.04-arm 和 QEMU AArch64 的 virt 机型及 AAVMF 固件。ARM64 在 TCG 下使用 `max,pauth=off,sve=off`，避免模拟可选指令拖慢启动，KVM 使用宿主 CPU。两个架构共用所有功能检查，镜像、制品、重试记录和报告按发行版与架构隔离。
-
-`images` 每行依次为代号、架构、包版本后缀、SHA256 和官方版本化 URL。更新 Ubuntu 镜像时核对官方 SHA256SUMS。Debian 先核对该目录 SHA512SUMS 再计算 SHA256。缓存只保存基础镜像，每次启动前复核，修改只写入临时 Overlay。
-
-`vm.sh` 仅用于一次性 Linux Runner，会创建固定名称的桥、TAP 和命名空间。SSH 仅绑定回环地址。管理网使用 QEMU 用户网络，业务网单独使用两个二层桥。客户端 c1 至 c3 位于 192.0.2.0/24，没有默认路由。目标 198.51.100.2 仅通过 Guest 转发可达。目标端检查 HTTP 来源为 Guest 的 198.51.100.1。临时密钥、口令、原始客户端日志和磁盘随环境销毁。
-
-## 验收与证据
-
-| 编号 | 顺序 |
+| 用例 | 检查内容 |
 | --- | --- |
-| ENV-01…04 | 发行版、架构、cloud-init、启动参数基线 |
-| PKG-01…08 | 制品、安装、依赖、版本、文件、权限、原始配置、重复安装 |
-| SVC-01…05 | 单元、启动、停止、重启、配置幂等性 |
-| AUTH-01…03 | TLS 信任、正确口令、错误口令 |
-| VPN-01…10 | TCP、DTLS、IPv4、DNS、路由、ICMP、HTTP、NAT、隔离、重连 |
-| MULTI-01…03 | 三用户同时在线、地址唯一、独立断开 |
-| BOOT-01…03 | boot ID 改变、自启动、隧道恢复 |
-| CLEAN-01…04 | remove、purge、残留、重装后通信 |
+| `ENV-01` 至 `04` | 发行版、架构、cloud-init、内核启动参数 |
+| `PKG-01` 至 `08` | 包元数据、安装、依赖、文件权限、默认配置、重复安装 |
+| `SVC-01` 至 `05` | systemd 单元、启动、停止、重启、重复配置 |
+| `AUTH-01` 至 `03` | TLS 证书信任、正确和错误口令 |
+| `VPN-01` 至 `10` | TCP、DTLS、IPv4 地址、DNS、路由、ICMP、HTTP、NAT、隔离与重连 |
+| `MULTI-01` 至 `03` | 三个账户同时在线、地址唯一、独立断开 |
+| `BOOT-01` 至 `03` | 启动标识变化、服务开机自启、重新连接 |
+| `CLEAN-01` 至 `04` | 卸载、清除配置、残留检查、重装后通信 |
 
-原始 DEB 按打包规则默认不启用、不启动。检查后才设置临时认证和网络并启用服务。测试不会关闭系统安全机制。只测 IPv4，不做升级或性能验收。DTLS 同时要求握手日志和实际大包通过 UDP 443。
+客户端没有默认路由，只能通过 VPN 访问 `198.51.100.2`。目标端核对 HTTP 请求的源地址为虚拟机的 `198.51.100.1`。DTLS 检查同时要求握手成功日志和发往 UDP 443 的大于 850 字节的数据包。
 
-按阶段记录通过的用例。阶段失败时 JUnit 记录阶段错误，尚未确认的用例标为跳过。检查 Actions Summary 和保留 30 天的 acceptance-summary，包括各系统和汇总 JSON、JUnit XML、环境、制品和筛选后的日志。只有五个发行版的两种架构均提供独立证据、Guest 与 DEB 架构符合目标且 400 项全部通过才报告 PASS。
+## 结果与排查
 
-在仓库根目录可运行以下离线检查。
+在 Actions 运行摘要中查看[汇总结果](report.py)。下载保留 30 天的 `acceptance-summary`，查看 `summary.json`、`junit.xml`、各目标报告及日志。
+
+| 结果 | 判定条件 |
+| --- | --- |
+| `PASS` | 十个目标全部成功，400 项检查按序通过，发行版、虚拟机架构、软件包架构和加速模式记录均符合要求 |
+| `DIAGNOSTIC ONLY` | 仅选择部分目标，所选目标全部成功 |
+| `FAILED` | 运行任务失败，或任一目标未通过、证据缺失或不一致 |
+
+按目标和尝试次数查找 `evidence-<发行版代号>-<架构>-<次数>`，先查看 `status` 和 `phase`。JUnit 将功能失败（`FAIL`）记为失败，将基础设施错误（`INFRA_ERROR`）记为错误，未确认的用例标记为跳过。
+
+仅当首次虚拟机任务输出 `INFRA_ERROR` 时，[工作流](../../.github/workflows/acceptance-system.yml)才在新运行器上重试一次，并以第二次结果为准。构建、调度或文件传输失败可能没有状态输出。
+
+## 运行环境
+
+[虚拟机任务](../../.github/workflows/acceptance-vm.yml)优先使用 KVM，执行时限为 45 分钟。KVM 不可用时使用 TCG，时限为 120 分钟。`arm64` 在 TCG 下使用 `max,pauth=off,sve=off`。[vm.sh](vm.sh) 会创建固定名称的网桥、TAP 设备和网络命名空间，仅适用于一次性 Linux 运行器。
+
+[镜像清单](images)每行依次为发行版代号、架构、包版本后缀、SHA-256 摘要和官方镜像 URL。更新 Ubuntu 镜像时核对官方 `SHA256SUMS`。更新 Debian 镜像时先核对官方 `SHA512SUMS`，再计算 SHA-256。每次启动前校验基础镜像，所有写入均落在临时磁盘层。
+
+在仓库根目录执行离线检查：
 
 ```bash
 python3 -B -m unittest discover tests/acceptance

@@ -14,7 +14,7 @@
 
 ## 安装
 
-[GitHub Releases](https://github.com/GentleKingson/ocserv-pkg/releases) 提供各发行版和架构的安装包及校验清单 `SHA256SUMS`。安装脚本需要已发布的正式版本。
+[GitHub Releases](https://github.com/GentleKingson/ocserv-pkg/releases) 提供各发行版和架构的安装包及校验清单 `SHA256SUMS`。
 
 目标主机须运行 systemd 并已安装 `curl`。Ubuntu 还需启用 `universe` 软件源。
 
@@ -27,7 +27,7 @@ sudo bash install.sh
 
 脚本根据系统版本和架构选择安装包，使用同一版本的 `SHA256SUMS` 校验文件，再核对包名、版本和架构，最后通过 APT 安装。
 
-每次成功执行脚本都会启用 `ocserv.service` 开机自启。脚本不会立即启动或重启服务。
+直接安装 `.deb` 时，服务默认不启动，也不启用开机自启。安装脚本每次成功执行都会启用 `ocserv.service` 开机自启，但不会立即启动或重启服务。
 
 ## 首次配置与启动
 
@@ -56,7 +56,7 @@ sudo systemctl status ocserv.service --no-pager
 
 重新运行 `sudo bash install.sh` 可升级到最新正式版。脚本保留本地修改过的配置文件。已安装版本与目标版本相同或更高时，脚本跳过安装。
 
-也可通过 `--version` 指定发布标签。首次打包使用上游版本号（如 `1.6.0`），后续修订追加打包修订号（如 `1.6.0-2`）：
+安装或升级时可用 `--version` 指定 GitHub Release 标签，例如：
 
 ```bash
 sudo bash install.sh --version 1.6.0-2
@@ -77,17 +77,10 @@ sudo ocserv --test-config --config /etc/ocserv/ocserv.conf &&
 sudo apt remove ocserv
 ```
 
-## 从源码构建
+## 相关文档
 
-本地构建需要 Make、Docker 和 BuildKit。以 Debian 12 的 `amd64` 软件包为例：
-
-```bash
-make build test DIST=bookworm ARCH=amd64
-```
-
-`DIST` 使用上表中的发行版代号，`ARCH` 默认为本机架构。跨架构构建需预先配置模拟器。构建产物位于 `dist/<发行版代号>-<架构>/`。
-
-容器测试覆盖首次安装、编译功能、配置检查和从发行版自带包升级。完整系统测试见 [QEMU 验收说明](tests/acceptance/README.md)。
+- [构建、维护与发布](MAINTAINING.md)
+- [系统验收](tests/acceptance/README.md)
 
 ## 许可证
 
