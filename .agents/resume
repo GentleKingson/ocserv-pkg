@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+sudo -n systemctl start docker.service
+# Orb shells can start before the user's docker group membership takes effect.
+if [[ ! -w /run/docker.sock ]]; then
+    sudo -n setfacl -m "u:$(id -u):rw" /run/docker.sock
+fi
+docker version --format 'Docker server {{.Server.Version}}'
