@@ -6,10 +6,12 @@ export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 	dh $@
 
 override_dh_auto_configure:
+	# Debian 12, Ubuntu 22.04 and Ubuntu 24.04 do not ship libllhttp-dev, so
+	# use upstream's bundled llhttp explicitly across all supported targets.
 	dh_auto_configure -- -Dc_std=gnu99 -Dtests=false -Dpam=enabled -Dradius=enabled \
 	    -Dgssapi=enabled -Dliboath=enabled -Dlibnl=enabled -Dmaxmind=enabled \
 	    -Dlz4=enabled -Dseccomp=enabled -Dsystemd=enabled -Dlatency-stats=enabled \
-	    -Doidc-auth=$(OIDC) -Dlocal-llhttp=false
+	    -Doidc-auth=$(OIDC) -Dlocal-llhttp=true
 	set -e; for flag in HAVE_PAM HAVE_RADIUS HAVE_GSSAPI HAVE_LIBOATH HAVE_LIBNL \
 	    HAVE_MAXMIND HAVE_LZ4 HAVE_LIBSECCOMP HAVE_LIBSYSTEMD CAPTURE_LATENCY_SUPPORT \
 	    ENABLE_COMPRESSION LINUX_NAMESPACES $(if $(filter enabled,$(OIDC)),SUPPORT_OIDC_AUTH); do \
@@ -18,6 +20,10 @@ override_dh_auto_configure:
 ifeq ($(OIDC),disabled)
 	! grep '^#define SUPPORT_OIDC_AUTH' obj-*/config.h
 endif
+
+override_dh_installchangelogs:
+	# Keep NEWS entries older than the generated single-entry changelog.
+	dh_installchangelogs --no-trim
 
 override_dh_installsystemd:
 	dh_installsystemd --no-stop-on-upgrade --no-enable --no-start

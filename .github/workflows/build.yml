@@ -26,14 +26,25 @@ jobs:
         with:
           persist-credentials: false
       - run: make build test
+      - if: matrix.dist == 'trixie' && matrix.arch == 'amd64'
+        run: make lint
       - uses: actions/upload-artifact@v4
         with:
           name: ocserv-${{ matrix.dist }}-${{ matrix.arch }}
           path: dist/${{ matrix.dist }}-${{ matrix.arch }}/*.deb
           if-no-files-found: error
 
+  unit-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: make unit-test DIST=trixie ARCH=amd64
+
   release:
-    needs: build
+    needs: [build, unit-test]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

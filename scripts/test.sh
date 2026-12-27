@@ -10,9 +10,15 @@ apt-get update
 install=(apt-get install -y --no-install-recommends -o Dpkg::Options::=--force-confold)
 "${install[@]}" "$deb"
 [[ $(dpkg-query -W -f='${Version}' ocserv) == "$version" ]]
+[[ $(dpkg-deb -f "$deb" Pre-Depends) == *init-system-helpers* ]]
 for tool in occtl ocpasswd ocserv; do command -v "$tool"; done
 getent passwd ocserv
 test -f /etc/pam.d/ocserv
+test -f /usr/share/doc/ocserv/NEWS.Debian.gz
+test -f /usr/share/doc/ocserv/README.Debian
+for page in occtl ocpasswd ocserv; do
+    test -f "/usr/share/man/man8/${page}.8.gz"
+done
 test -f /lib/systemd/system/ocserv.service || test -f /usr/lib/systemd/system/ocserv.service
 test ! -e /etc/systemd/system/multi-user.target.wants/ocserv.service
 info=$(ocserv --version 2>&1)

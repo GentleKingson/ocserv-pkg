@@ -8,13 +8,14 @@
 
 ```bash
 make build test DIST=bookworm ARCH=amd64
+make build test lint unit-test DIST=trixie ARCH=amd64
 ```
 
 `DIST` 默认为 `bookworm`，`ARCH` 默认为本机 Debian 架构。构建产物位于 `dist/<发行版代号>-<架构>/`。运行 `make all` 可依次构建并测试全部目标。
 
-[构建脚本](scripts/build.sh)按 [VERSION](VERSION) 中的 `SHA256` 校验上游源码包，生成 Debian 变更日志并构建二进制包。[容器测试](scripts/test.sh)检查首次安装、编译功能、默认配置，以及从发行版自带包升级后能否保留本地配置。容器内不启动 systemd。
+[构建脚本](scripts/build.sh)按 [VERSION](VERSION) 中的 `SHA256` 校验上游源码包，固定 `SOURCE_DATE_EPOCH`（`Makefile` 默认取当前提交时间，未传入时回退为源码包最新文件时间）生成 Debian 变更日志并构建二进制包。[容器测试](scripts/test.sh)检查首次安装、包前置依赖、随包文档与手册页、编译功能、默认配置，以及从发行版自带包升级后能否保留本地配置。容器内不启动 systemd。`make lint` 在目标镜像中运行 `lintian --fail-on warning`，`make unit-test` 通过[上游单元测试脚本](scripts/unit-test.sh)编译并运行上游无需特权的 C 单元测试。
 
-[Build ocserv](.github/workflows/build.yml) 在拉取请求、推送到 `main`、推送以数字开头的标签或手动触发时，使用原生架构运行器并行执行十组构建和容器测试。[系统验收](tests/acceptance/README.md)独立运行。
+[Build ocserv](.github/workflows/build.yml) 在拉取请求、推送到 `main`、推送以数字开头的标签或手动触发时，使用原生架构运行器并行执行十组构建和容器测试，并在 `trixie-amd64` 上运行 `lintian` 静态检查与上游 C 单元测试。[系统验收](tests/acceptance/README.md)独立运行。
 
 ## 更新版本
 

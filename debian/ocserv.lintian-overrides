@@ -1,0 +1,3 @@
+no-manual-page [usr/sbin/ocserv-worker]
+# Single-entry generated changelog omits historical versions referenced by NEWS.
+debian-news-entry-has-unknown-version * [usr/share/doc/ocserv/NEWS.Debian.gz:*]
