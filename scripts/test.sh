@@ -14,10 +14,15 @@ install=(apt-get install -y --no-install-recommends -o Dpkg::Options::=--force-c
 for tool in occtl ocpasswd ocserv; do command -v "$tool"; done
 getent passwd ocserv
 test -f /etc/pam.d/ocserv
-test -f /usr/share/doc/ocserv/NEWS.Debian.gz
-test -f /usr/share/doc/ocserv/README.Debian
-for page in occtl ocpasswd ocserv; do
-    test -f "/usr/share/man/man8/${page}.8.gz"
+# Check the .deb archive directly because Ubuntu container images exclude docs/manpages.
+deb_paths=$(dpkg-deb -c "$deb" | awk '{print $6}')
+for path in \
+    ./usr/share/doc/ocserv/NEWS.Debian.gz \
+    ./usr/share/doc/ocserv/README.Debian \
+    ./usr/share/man/man8/occtl.8.gz \
+    ./usr/share/man/man8/ocpasswd.8.gz \
+    ./usr/share/man/man8/ocserv.8.gz; do
+    grep -Fxq "$path" <<<"$deb_paths" || { echo "Missing from package: $path" >&2; exit 1; }
 done
 test -f /lib/systemd/system/ocserv.service || test -f /usr/lib/systemd/system/ocserv.service
 test ! -e /etc/systemd/system/multi-user.target.wants/ocserv.service

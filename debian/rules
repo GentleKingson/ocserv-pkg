@@ -1,6 +1,9 @@
 #!/usr/bin/make -f
 
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+# Keep NEWS entries older than the generated single-entry changelog on
+# debhelper versions that trim NEWS/changelog by default; ignored on older ones.
+export DEB_BUILD_OPTIONS += notrimdch
 
 %:
 	dh $@
@@ -20,10 +23,6 @@ override_dh_auto_configure:
 ifeq ($(OIDC),disabled)
 	! grep '^#define SUPPORT_OIDC_AUTH' obj-*/config.h
 endif
-
-override_dh_installchangelogs:
-	# Keep NEWS entries older than the generated single-entry changelog.
-	dh_installchangelogs --no-trim
 
 override_dh_installsystemd:
 	dh_installsystemd --no-stop-on-upgrade --no-enable --no-start
