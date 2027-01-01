@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       source:
-        description: DEB 来源
+        description: DEB / RPM 来源
         type: choice
         options: [build, release]
         default: build
@@ -13,7 +13,7 @@ on:
       distribution:
         description: 验收系统，单系统只作诊断
         type: choice
-        options: [all, bookworm, trixie, jammy, noble, resolute]
+        options: [all, bookworm, trixie, jammy, noble, resolute, rocky9, rocky10, almalinux9, almalinux10]
         default: all
       architecture:
         description: 验收架构，单架构只作诊断

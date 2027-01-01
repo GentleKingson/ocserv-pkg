@@ -21,9 +21,18 @@ class ReportTest(unittest.TestCase):
     def evidence(self, dist, attempt=1, arch="amd64"):
         path = self.root / "reports" / f"evidence-{dist}-{arch}-{attempt}"
         path.mkdir(parents=True, exist_ok=True)
+        env = f"VERSION_CODENAME={dist}"
+        version = "1.6.1-2~deb12"
+        if dist in report.EL:
+            major = report.EL[dist]
+            env = f'ID="{dist.removesuffix(major)}"\nVERSION_ID="{major}.3"'
+            for stage in ("INITIAL", "SERVICE", "REBOOT", "REINSTALL"):
+                env += f"\nSELINUX_{stage}=Enforcing"
+            version = f"1.6.1-2.el{major}"
+            arch = {"amd64": "x86_64", "arm64": "aarch64"}[arch]
         for name, value in {"status": "PASS", "passed": "\n".join(report.CASES),
-                            "environment.log": f"VERSION_CODENAME={dist}\nARCH={arch}",
-                            "package.log": f"digest\nARCH={arch}", "accel": "tcg"}.items():
+                            "environment.log": f"{env}\nARCH={arch}",
+                            "package.log": f"digest\n{version}\nARCH={arch}", "accel": "tcg"}.items():
             (path / name).write_text(value)
         return path
 
@@ -37,7 +46,20 @@ class ReportTest(unittest.TestCase):
         return ET.parse(self.root / "reports/junit.xml")
 
     def test_complete(self):
-        self.assertEqual(len(self.check("PASS").findall(".//testcase")), 400)
+        self.assertEqual(len(self.check("PASS").findall(".//testcase")), 720)
+
+    def test_el_evidence(self):
+        for name, old, new in [("environment.log", 'ID="rocky"', 'ID="almalinux"'),
+                               ("environment.log", 'VERSION_ID="10.3"', 'VERSION_ID="9.9"'),
+                               ("environment.log", "SELINUX_REBOOT=Enforcing", ""),
+                               ("environment.log", "Enforcing", "Permissive"),
+                               ("environment.log", "aarch64", "x86_64"),
+                               ("package.log", "aarch64", "x86_64"),
+                               ("package.log", ".el10", ".el9")]:
+            with self.subTest(name=name, old=old):
+                path = self.evidence("rocky10", arch="arm64") / name
+                path.write_text(path.read_text().replace(old, new))
+                self.check("FAILED", "rocky10", "arm64")
 
     def test_incomplete(self):
         (self.evidence("jammy") / "passed").write_text("ENV-01")
@@ -52,7 +74,8 @@ class ReportTest(unittest.TestCase):
         self.check("FAILED")
 
     def test_diagnostic(self):
-        for dist, arch, size in [("trixie", "arm64", 1), ("jammy", "all", 2), ("all", "amd64", 5)]:
+        for dist, arch, size in [("trixie", "arm64", 1), ("jammy", "all", 2), ("all", "amd64", 9),
+                                 ("almalinux9", "all", 2), ("rocky10", "arm64", 1)]:
             xml = self.check("DIAGNOSTIC ONLY", dist, arch)
             self.assertEqual(len(xml.findall("testsuite")), size)
 

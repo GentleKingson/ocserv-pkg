@@ -1,0 +1,9 @@
+ARG IMAGE=rockylinux/rockylinux:9
+FROM ${IMAGE}
+WORKDIR /build
+RUN dnf -y install epel-release dnf-plugins-core rpm-build redhat-rpm-config
+COPY VERSION rpm/ocserv.spec ./
+RUN . ./VERSION && dnf -y --enablerepo=crb --setopt=install_weak_deps=False builddep \
+    --define "ocserv_version $OCSERV_VERSION" --define "pkg_revision $PKG_REVISION" ocserv.spec
+COPY debian/ocserv.conf rpm/ocserv.pam scripts/build.sh ./
+CMD ["bash", "build.sh"]

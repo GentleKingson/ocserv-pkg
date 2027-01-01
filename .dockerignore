@@ -2,3 +2,4 @@
 !VERSION
 !debian/
 !scripts/build.sh
+!rpm/

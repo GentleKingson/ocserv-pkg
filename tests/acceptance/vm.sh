@@ -6,8 +6,8 @@ out=$PWD/results
 mkdir -p "$out"
 : "${DIST:?missing target distribution}"
 case $ARCH in
-    amd64) qemu=(qemu-system-x86_64) ;;
-    arm64) qemu=(qemu-system-aarch64 -machine virt -bios /usr/share/AAVMF/AAVMF_CODE.fd) ;;
+    amd64) qemu=(qemu-system-x86_64) rpm_arch=x86_64 ;;
+    arm64) qemu=(qemu-system-aarch64 -machine virt -bios /usr/share/AAVMF/AAVMF_CODE.fd) rpm_arch=aarch64 ;;
     *) echo "Unsupported guest architecture: $ARCH" >&2; exit 1 ;;
 esac
 if [[ $# == 0 ]]; then
@@ -54,6 +54,7 @@ cleanup() {
     if [[ -f pid ]]; then kill "$(cat pid)"; fi
     for ns in c1 c2 c3 target; do
         ip netns pids "$ns" | xargs -r kill
+        if ip link show "peer$ns" >/dev/null 2>&1; then ip link del "peer$ns"; fi
         ip netns del "$ns"
     done
     for bridge in vpnbr lanbr; do
@@ -89,6 +90,19 @@ ethernets:
     dhcp4: true
     dhcp6: false
 DATA
+if [[ $target == el* ]]; then
+    # NetworkManager otherwise waits for DHCP on both isolated bridges at boot.
+    cat >>network <<'DATA'
+  wan:
+    match:
+      macaddress: "52:54:00:01:00:02"
+    addresses: [192.0.2.1/24]
+  lan:
+    match:
+      macaddress: "52:54:00:01:00:03"
+    addresses: [198.51.100.1/24]
+DATA
+fi
 cloud-localds -N network seed user-data
 ip link add vpnbr type bridge
 ip link set vpnbr up
@@ -162,6 +176,14 @@ ready
 phase() { echo "$1" > "$out/phase"; echo "== $1 =="; }
 passed() { printf '%s\n' "$@" >> "$out/passed"; }
 guest() { remote bash /home/tester/guest.sh "$@"; }
+selinux() {
+    if [[ $target == el* ]]; then
+        local mode
+        mode=$(remote getenforce)
+        echo "SELINUX_$1=$mode" >>"$out/environment.log"
+        [[ $mode == Enforcing ]]
+    fi
+}
 wait_service() {
     local end=$((SECONDS+service))
     until remote "ss -lnt" | grep -q ':443 '; do
@@ -171,10 +193,21 @@ wait_service() {
 }
 phase environment
 remote cat /etc/os-release > "$out/environment.log"
-grep -Fx "VERSION_CODENAME=$dist" "$out/environment.log"
-guest_arch=$(remote dpkg --print-architecture)
+if [[ $target == el* ]]; then
+    package=package.rpm
+    guest_arch=$(remote uname -m)
+    [[ $guest_arch == "$rpm_arch" ]]
+    major=${target#el}
+    grep -Ex "ID=\"?${dist%"$major"}\"?" "$out/environment.log"
+    grep -Ex "VERSION_ID=\"?$major(\.[0-9]+)?\"?" "$out/environment.log"
+    selinux INITIAL
+else
+    package=package.deb
+    grep -Fx "VERSION_CODENAME=$dist" "$out/environment.log"
+    guest_arch=$(remote dpkg --print-architecture)
+    [[ $guest_arch == "$ARCH" ]]
+fi
 printf 'ARCH=%s\nCPU=%s\n' "$guest_arch" "$cpu" >>"$out/environment.log"
-[[ $guest_arch == "$ARCH" ]]
 remote cat /proc/version >>"$out/environment.log"
 remote cat /proc/cmdline >baseline
 remote cat /sys/kernel/security/lsm >security
@@ -182,15 +215,23 @@ cat security >>"$out/environment.log"
 cat baseline >>"$out/environment.log"
 passed ENV-{01..04}
 phase artifact
-cp "$out/../pkg/package.deb" .
+cp "$out/../pkg/$package" .
 version=$(cat "$out/../pkg/version")
+scp "${opts[@]}" -P 2222 "$package" "$here/guest.sh" tester@127.0.0.1:
 echo FAIL >"$out/status"
-deb_arch=$(dpkg-deb -f package.deb Architecture)
-[[ $(dpkg-deb -f package.deb Package) == ocserv && $deb_arch == "$ARCH" ]]
-[[ $(dpkg-deb -f package.deb Version) == "$version" && $version == *"~$target" ]]
-sha256sum package.deb >"$out/package.log"
+if [[ $target == el* ]]; then
+    [[ $version == *".$target" ]]
+    nevra=$(remote rpm -qp package.rpm)
+    [[ $nevra == "ocserv-$version.$rpm_arch" ]]
+    package_arch=${nevra##*.}
+else
+    package_arch=$(dpkg-deb -f package.deb Architecture)
+    [[ $(dpkg-deb -f package.deb Package) == ocserv && $package_arch == "$ARCH" ]]
+    [[ $(dpkg-deb -f package.deb Version) == "$version" && $version == *"~$target" ]]
+fi
+sha256sum "$package" >"$out/package.log"
 echo "$version" >>"$out/package.log"
-echo "ARCH=$deb_arch" >>"$out/package.log"
+echo "ARCH=$package_arch" >>"$out/package.log"
 passed PKG-01
 echo INFRA_ERROR >"$out/status"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=192.0.2.1 \
@@ -200,12 +241,12 @@ for ns in c1 c2 c3; do
     openssl rand -hex 16 >"$ns.secret"
     echo "$ns:*:$(openssl passwd -6 -stdin <"$ns.secret")" >>passwd
 done
-scp "${opts[@]}" -P 2222 package.deb test.key test.crt passwd "$here/guest.sh" tester@127.0.0.1:
+scp "${opts[@]}" -P 2222 test.key test.crt passwd tester@127.0.0.1:
 guest prepare
 phase install
 echo FAIL >"$out/status"
 if ! guest install "$version" 2>&1 | tee "$out/install.log"; then
-    if grep -Eq 'Failed to fetch|Temporary failure resolving|Could not connect' "$out/install.log"; then
+    if grep -Eq 'Failed to fetch|Temporary failure resolving|Could not connect|Curl error|Failed to download metadata' "$out/install.log"; then
         echo INFRA_ERROR >"$out/status"
     fi
     exit 1
@@ -217,6 +258,7 @@ phase service
 echo FAIL >"$out/status"
 guest setup
 wait_service
+selinux SERVICE
 passed SVC-{02..05}
 phase vpn
 # shellcheck source=tests/acceptance/vpn.sh
@@ -231,6 +273,7 @@ remote cat /proc/cmdline | cmp baseline -
 remote cat /sys/kernel/security/lsm | cmp security -
 guest boot
 wait_service
+selinux REBOOT
 passed BOOT-02
 start c1 tcp
 stop c1
@@ -239,6 +282,7 @@ phase cleanup
 guest clean | tee "$out/uninstall.log"
 passed CLEAN-{01..03}
 wait_service
+selinux REINSTALL
 start c1 tcp
 stop c1
 passed CLEAN-04

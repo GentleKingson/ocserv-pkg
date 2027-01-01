@@ -1,11 +1,13 @@
 """Reject incomplete or inconsistent VM evidence, including missing retries."""
 import json
 import os
+import re
 import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-DISTS = ("bookworm", "trixie", "jammy", "noble", "resolute")
+EL = {"rocky9": "9", "rocky10": "10", "almalinux9": "9", "almalinux10": "10"}
+DISTS = ("bookworm", "trixie", "jammy", "noble", "resolute", *EL)
 ARCHES = ("amd64", "arm64")
 SYSTEMS = [(dist, arch) for dist in DISTS for arch in ARCHES]
 COUNTS = dict(ENV=4, PKG=8, SVC=5, AUTH=3, VPN=10, MULTI=3, BOOT=3, CLEAN=4)
@@ -16,6 +18,12 @@ def matrix(dist, arch):
     images = Path(__file__).with_name("images").read_text().splitlines()
     if sorted(tuple(line.split()[:2]) for line in images) != sorted(SYSTEMS):
         raise ValueError("Expected one image per distribution and architecture")
+    for line in images:
+        name, _, target, digest, url = line.split()
+        if not re.fullmatch(r"[a-f0-9]{64}", digest) or not url.startswith("https://"):
+            raise ValueError(f"Invalid image pin: {name}")
+        if name in EL and target != f"el{EL[name]}":
+            raise ValueError(f"Wrong RPM target: {name}")
     selected = [(d, a) for d, a in SYSTEMS if dist in ("all", d) and arch in ("all", a)]
     if not selected:
         raise ValueError(f"Unknown acceptance target: {dist}/{arch}")
@@ -37,10 +45,23 @@ def collect(root, dist, arch):
     accel = read(folder, "accel")
     if status == "PASS":
         env = read(folder, "environment.log").splitlines()
+        package = read(folder, "package.log").splitlines()
+        expected_arch = arch
+        environment_ok = f"VERSION_CODENAME={dist}" in env
+        if dist in EL:
+            major = EL[dist]
+            expected_arch = {"amd64": "x86_64", "arm64": "aarch64"}[arch]
+            stages = ("INITIAL", "SERVICE", "REBOOT", "REINSTALL")
+            environment_ok = (
+                any(re.fullmatch(fr'ID="?{dist.removesuffix(major)}"?', line) for line in env)
+                and any(re.fullmatch(fr'VERSION_ID="?{major}(\.\d+)?"?', line) for line in env)
+                and [line for line in env if line.startswith("SELINUX_")]
+                == [f"SELINUX_{stage}=Enforcing" for stage in stages]
+                and any(line.endswith(f".el{major}") for line in package)
+            )
         if (passed != CASES or accel not in ("kvm", "tcg")
-                or f"VERSION_CODENAME={dist}" not in env
-                or f"ARCH={arch}" not in env
-                or f"ARCH={arch}" not in read(folder, "package.log").splitlines()):
+                or not environment_ok or f"ARCH={expected_arch}" not in env
+                or f"ARCH={expected_arch}" not in package):
             status = "INFRA_ERROR"
     elif status != "FAIL":
         status = "INFRA_ERROR"

@@ -4,7 +4,7 @@ source ./VERSION
 source /etc/os-release
 case "$ID:$VERSION_ID" in
     debian:12|ubuntu:22.04) oidc=disabled ;;
-    debian:13|ubuntu:24.04|ubuntu:26.04) oidc=enabled ;;
+    debian:13|ubuntu:24.04|ubuntu:26.04|rocky:9.*|rocky:10.*) oidc=enabled ;;
     *) echo "Unsupported target: $ID $VERSION_ID" >&2; exit 1 ;;
 esac
 

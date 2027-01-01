@@ -1,5 +1,5 @@
 #!/bin/bash
-: "${connect:?}" "${work:?}" "${here:?}"
+: "${connect:?}" "${work:?}" "${here:?}" "${target:?}" "${out:?}"
 # Sourced by vm.sh. The certificate is pinned and never installed on the host.
 server=192.0.2.1
 dest=198.51.100.2
@@ -48,6 +48,26 @@ check_vpn() {
     grep -Eiq 'authentication failed|login failed|401 Unauthorized|password is incorrect' reject.log
     start c1 tcp
     [[ $(client c1 dig +short +tries=1 +time=5 "@$dest" test.invalid A) == "$dest" ]]
+    if [[ $target == el* ]]; then
+        # Count the probe on both sides of ocserv-fw's forward hook (priority -10).
+        remote nft -f - <<'RULES'
+table ip acceptance {
+    chain before_ocserv {
+        type filter hook forward priority -11; policy accept;
+        ip daddr 192.0.2.12 icmp type echo-request counter
+    }
+    chain after_ocserv {
+        type filter hook forward priority -9; policy accept;
+        ip daddr 192.0.2.12 icmp type echo-request counter
+    }
+}
+RULES
+        ip -n c1 route add 192.0.2.12/32 dev tun0
+        if client c1 ping -n -c 1 -W 5 192.0.2.12; then return 1; fi
+        remote nft list table ip acceptance >"$out/denied.log"
+        grep -A3 'chain before_ocserv' "$out/denied.log" | grep -F 'counter packets 1 '
+        grep -A3 'chain after_ocserv' "$out/denied.log" | grep -F 'counter packets 0 '
+    fi
     stop c1
     start c1 dtls
     # Require an encrypted data-sized UDP packet, excluding keepalives.

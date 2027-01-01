@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dist: [bookworm, trixie, jammy, noble, resolute]
+        dist: [bookworm, trixie, jammy, noble, resolute, el9, el10]
         arch: [amd64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 25
@@ -26,22 +26,27 @@ jobs:
         with:
           persist-credentials: false
       - run: make build test
-      - if: matrix.dist == 'trixie' && matrix.arch == 'amd64'
+      - if: matrix.arch == 'amd64' && (matrix.dist == 'trixie' || startsWith(matrix.dist, 'el'))
         run: make lint
       - uses: actions/upload-artifact@v4
         with:
           name: ocserv-${{ matrix.dist }}-${{ matrix.arch }}
-          path: dist/${{ matrix.dist }}-${{ matrix.arch }}/*.deb
+          path: |
+            dist/${{ matrix.dist }}-${{ matrix.arch }}/*.deb
+            dist/${{ matrix.dist }}-${{ matrix.arch }}/*.rpm
           if-no-files-found: error
 
   unit-test:
+    strategy:
+      matrix:
+        dist: [trixie, el9, el10]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: make unit-test DIST=trixie ARCH=amd64
+      - run: make unit-test DIST=${{ matrix.dist }} ARCH=amd64
 
   release:
     needs: [build, unit-test]
@@ -70,18 +75,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          source ../VERSION
+          version=$OCSERV_VERSION-$PKG_REVISION
           # GitHub normalizes ~ to . in asset names. Hash the final names.
-          for deb in ocserv_*~*.deb; do
-            mv "$deb" "${deb/\~/.}"
+          files=()
+          for deb in ocserv_"$version"~{deb12,deb13,ubuntu22.04,ubuntu24.04,ubuntu26.04}_{amd64,arm64}.deb; do
+            asset=${deb/\~/.}
+            mv "$deb" "$asset"
+            files+=("$asset")
           done
-          files=(ocserv_*.deb)
-          [[ ${#files[@]} == 10 ]]
+          files+=(ocserv-"$version".el{9,10}.{x86_64,aarch64}.rpm)
           sha256sum "${files[@]}" >SHA256SUMS
           docs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md"
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --draft \
-            --notes "适用于 Debian 和 Ubuntu 的 ocserv 软件包（amd64、arm64）。
+            --notes "适用于 Debian、Ubuntu 和 Enterprise Linux 9/10 的 ocserv 软件包（amd64、arm64）。
 
           请按[安装与升级说明]($docs)使用安装脚本，指定 \`--version $GITHUB_REF_NAME\`。
-          手动下载时，请选择与发行版和架构匹配的 \`.deb\`，并使用本次发布的 \`SHA256SUMS\` 校验文件。" \
+          手动下载时，请选择与发行版和架构匹配的 \`.deb\` 或 \`.rpm\`，并使用本次发布的 \`SHA256SUMS\` 校验文件。" \
             "${files[@]}" SHA256SUMS
           gh release edit "$GITHUB_REF_NAME" --draft=false
